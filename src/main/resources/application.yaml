@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: financial-system
+  datasource:
+    url: jdbc:postgresql://localhost:5432/financial_db
+    username: postgres
+    password: 12345
+    driver-class-name: org.postgresql.Driver
+
+    jpa:
+      hibernate:
+        ddl-auto: validate
+      show-sql: true
+      properties:
+        hibernate:
+          format_sql: true
+
+    flyway:
+      enabled: true
+
+  server:
+    port: 8080
