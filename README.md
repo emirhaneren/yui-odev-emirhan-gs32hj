@@ -85,7 +85,7 @@ erDiagram
     CUSTOMERS ||--o{ IDEMPOTENCY_KEYS : kullanir
     TRANSACTIONS o|--o{ IDEMPOTENCY_KEYS : iliskilidir
 ```
-
+![Capture.PNG](src/main/resources/static/Capture.PNG)
 ### Desteklenen Para Birimleri
 
 - TRY – Türk Lirası
