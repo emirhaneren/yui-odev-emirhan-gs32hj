@@ -1,22 +1,18 @@
 spring:
   application:
     name: financial-system
+  config:
+    import: optional:file:./.env[.properties]
   datasource:
-    url: jdbc:postgresql://localhost:5432/financial_db
-    username: postgres
-    password: 12345
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/${POSTGRES_DB:financial_db}}
+    username: ${SPRING_DATASOURCE_USERNAME:${POSTGRES_USER:postgres}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${POSTGRES_PASSWORD:}}
     driver-class-name: org.postgresql.Driver
-
-    jpa:
-      hibernate:
-        ddl-auto: validate
-      show-sql: true
-      properties:
-        hibernate:
-          format_sql: true
-
-    flyway:
-      enabled: true
-
-  server:
-    port: 8080
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+server:
+  port: 8080
