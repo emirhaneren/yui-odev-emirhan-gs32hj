@@ -8,13 +8,19 @@ import com.financial.exception.ResourceNotFoundException;
 import com.financial.repository.AccountRepository;
 import com.financial.repository.LedgerEntryRepository;
 import com.financial.repository.TransactionRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.jpa.domain.Specification;
+import jakarta.persistence.criteria.Predicate;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 @Service
 public class TransactionService {
@@ -37,17 +43,22 @@ public class TransactionService {
     }
 
     private List<Account> lockAccounts(UUID firstId, UUID secondId) {
-        List<UUID> accountIds = List.of(firstId, secondId)
-                .stream()
+
+        List<UUID> accountIds = Stream.of(firstId, secondId)
                 .distinct()
                 .sorted()
                 .toList();
 
-        List<Account> accounts =
-                accountRepository.findAllByIdInForUpdate(accountIds);
+        List<Account> accounts = new ArrayList<>();
 
-        if (accounts.size() != accountIds.size()) {
-            throw new ResourceNotFoundException("Account not found");
+        for (UUID accountId : accountIds) {
+            Account account = accountRepository
+                    .findByIdForUpdate(accountId)
+                    .orElseThrow(() ->
+                            new ResourceNotFoundException("Account not found")
+                    );
+
+            accounts.add(account);
         }
 
         return accounts;
@@ -411,28 +422,16 @@ public class TransactionService {
             );
         }
 
-        // Kaynak hesabı bul
-        Account sourceAccount = accountRepository
-                .findById(request.sourceAccountId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Source account not found"));
-
-        // Hedef hesabı bul
-        Account destinationAccount = accountRepository
-                .findById(request.destinationAccountId())
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Destination account not found"));
-
-        // İki hesabı UUID sırasına göre kilitle
+        // Lock both accounts before loading their balances into the transaction.
         List<Account> lockedAccounts = lockAccounts(
-                sourceAccount.getId(),
-                destinationAccount.getId()
+                request.sourceAccountId(),
+                request.destinationAccountId()
         );
 
-        sourceAccount = findAccount(
+        Account sourceAccount = findAccount(
                 lockedAccounts, request.sourceAccountId());
 
-        destinationAccount = findAccount(
+        Account destinationAccount = findAccount(
                 lockedAccounts, request.destinationAccountId());
 
         // Hesap kontrolleri
@@ -547,6 +546,81 @@ public class TransactionService {
         idempotencyService.linkTransaction(savedKey, transaction);
 
         return mapToResponse(transaction);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TransactionResponse> getAccountTransactions(
+            UUID accountId,
+            TransactionType type,
+            TransactionStatus status,
+            LocalDateTime startDate,
+            LocalDateTime endDate,
+            Pageable pageable
+    ) {
+        if (!accountRepository.existsById(accountId)) {
+            throw new ResourceNotFoundException("Account not found");
+        }
+
+        if (startDate != null && endDate != null
+                && startDate.isAfter(endDate)) {
+            throw new IllegalArgumentException(
+                    "Start date cannot be after end date"
+            );
+        }
+
+        Specification<FinancialTransaction> specification =
+                (root, query, cb) -> {
+
+                    List<Predicate> predicates = new ArrayList<>();
+
+                    predicates.add(
+                            cb.or(
+                                    cb.equal(
+                                            root.get("sourceAccount").get("id"),
+                                            accountId
+                                    ),
+                                    cb.equal(
+                                            root.get("destinationAccount").get("id"),
+                                            accountId
+                                    )
+                            )
+                    );
+
+                    if (type != null) {
+                        predicates.add(
+                                cb.equal(root.get("transactionType"), type)
+                        );
+                    }
+
+                    if (status != null) {
+                        predicates.add(
+                                cb.equal(root.get("status"), status)
+                        );
+                    }
+
+                    if (startDate != null) {
+                        predicates.add(
+                                cb.greaterThanOrEqualTo(
+                                        root.get("createdAt"),
+                                        startDate
+                                )
+                        );
+                    }
+
+                    if (endDate != null) {
+                        predicates.add(
+                                cb.lessThanOrEqualTo(
+                                        root.get("createdAt"),
+                                        endDate
+                                )
+                        );
+                    }
+
+                    return cb.and(predicates.toArray(new Predicate[0]));
+                };
+
+        return transactionRepository.findAll(specification, pageable)
+                .map(this::mapToResponse);
     }
 
     private String generateDepositHash(DepositRequest request) {
